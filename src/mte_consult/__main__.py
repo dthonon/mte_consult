@@ -10,7 +10,6 @@ from datetime import datetime
 from datetime import timedelta
 from functools import partial
 
-
 # import unicodedata
 from pathlib import Path
 from typing import Any
@@ -43,13 +42,14 @@ from spacy.tokenizer import Tokenizer  # type: ignore
 from textacy import preprocessing
 from unidecode import unidecode
 
-
 # Constantes
 NB_COMMENTS = 20  # Nombre de commentaires par page
 NB_COMMENTS_MAX = 1000000  # Nombre maximum de commentaires à télécharger
 
 # Spell checking word counter (global)
 nb_comm = 0
+
+logger = logging.getLogger(__name__)
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
@@ -116,15 +116,15 @@ def retrieve(ctx: click.Context) -> None:
     end_comment = ctx.obj["END_COMMENT"]
     nb_pages = ctx.obj["NB_PAGES"]
 
-    logging.info(f"Téléchargement de {consultation}")
+    logger.info(f"Téléchargement de {consultation}")
     csv_file = Path(data_dir + "/raw/" + consultation + ".csv")
     if csv_file.is_file():
-        logging.info(f"Lecture des téléchargements depuis {csv_file}")
+        logger.info(f"Lecture des téléchargements depuis {csv_file}")
         responses = pd.read_csv(csv_file, header=0, sep=";", encoding="utf-8-sig")
     else:
-        logging.info("Pas de téléchargement précédents")
+        logger.info("Pas de téléchargement précédents")
         responses = pd.DataFrame()
-    logging.info(f"Nombre de commentaires déjà téléchargés : {len(responses)}")
+    logger.info(f"Nombre de commentaires déjà téléchargés : {len(responses)}")
 
     # Récupération des pages de commentaire
     url = "https://www." + domain + "/" + consultation + ".html"
@@ -152,11 +152,11 @@ def retrieve(ctx: click.Context) -> None:
         npage = pages[0]
         if npage < max_com:
             payload = {"lang": "fr", "debut_forums": str(npage)}
-            logging.info(f"Téléchargement depuis {url}, params : {payload}")
+            logger.info(f"Téléchargement depuis {url}, params : {payload}")
             try:
                 page = requests.get(url, params=payload, timeout=10, headers=headers)
                 if page.status_code != requests.codes.ok:
-                    logging.warning(f"Page en erreur HTTP : {page.status_code}")
+                    logger.warning(f"Page en erreur HTTP : {page.status_code}")
                     time.sleep(10)
                     continue
                 contenu = BeautifulSoup(page.content, "html.parser")
@@ -177,7 +177,7 @@ def retrieve(ctx: click.Context) -> None:
                     and max_com != int(nb_com.group(2))
                 ):
                     max_com = int(nb_com.group(2))
-                    logging.info(f"Nombre total de commentaires {max_com}")
+                    logger.info(f"Nombre total de commentaires {max_com}")
 
                 forum = re.match(
                     forum_re,
@@ -195,11 +195,11 @@ def retrieve(ctx: click.Context) -> None:
                     # La page reçue est retirée de la liste
                     if rec in pages:
                         pages.remove(rec)
-                    logging.info(
+                    logger.info(
                         f"Page demandée : {npage}, page reçue : {rec}, pages restantes {len(pages)}"
                     )
                 else:
-                    logging.warning(
+                    logger.warning(
                         "Impossible de trouver le numéro de page dans le contenu HTML."
                     )
                     # Optionally, you can skip or handle this case differently
@@ -230,7 +230,7 @@ def retrieve(ctx: click.Context) -> None:
                     responses = pd.concat([c, responses.loc[:]]).reset_index(drop=True)
                 # Suppression des ligne dupliquées et sauvegarde
                 responses = responses.drop_duplicates()
-                logging.info(
+                logger.info(
                     f"Nb de nouveaux commentaires : {len(responses) - pre_drop}/{len(commentaires)}, total : {len(responses)}/{max_com}"
                 )
                 responses.to_csv(
@@ -244,7 +244,7 @@ def retrieve(ctx: click.Context) -> None:
                 requests.exceptions.ChunkedEncodingError,
                 TimeoutError,
             ) as exc:
-                logging.warning(f"Page en erreur : {type(exc)}")
+                logger.warning(f"Page en erreur : {type(exc)}")
                 time.sleep(10)
 
 
@@ -253,7 +253,7 @@ def _spell_correction(doc: Tokenizer, spell: Any, corrected: pd.DataFrame) -> st
     global nb_comm
     nb_comm += 1
     if (nb_comm % 100) == 0:
-        logging.info(f"Vérification orthographique de {nb_comm} commentaires")
+        logger.info(f"Vérification orthographique de {nb_comm} commentaires")
     text = ""
     for d in doc:
         word = d.text
@@ -273,14 +273,14 @@ def _spell_correction(doc: Tokenizer, spell: Any, corrected: pd.DataFrame) -> st
                 # print(word + " => " + rep)
                 text += rep + d.whitespace_
             else:
-                logging.warning(f"Unable to correct {word}")
+                logger.warning(f"Unable to correct {word}")
                 text += d.text_with_ws
     return text
 
 
 def _fr_nlp() -> spacy.language.Language:
     # Prepare NLP processing
-    logging.info("Préparation du traitement NLP")
+    logger.info("Préparation du traitement NLP")
     # spacy.prefer_gpu()
     _nlp = spacy.load(
         "fr_core_news_sm",
@@ -291,7 +291,7 @@ def _fr_nlp() -> spacy.language.Language:
             "tok2vec",
         ),
     )
-    logging.info(f"NLP pipeline: {_nlp.pipe_names}")
+    logger.info(f"NLP pipeline: {_nlp.pipe_names}")
     # Adjust stopwords for this specific topic
     _nlp.Defaults.stop_words |= {"y", "france"}
     _nlp.Defaults.stop_words -= {"pour"}
@@ -319,7 +319,7 @@ def preprocess(ctx: click.Context) -> None:
         .build()
     )
 
-    logging.info(f"Prétraitement de {consultation} dans {data_dir}")
+    logger.info(f"Prétraitement de {consultation} dans {data_dir}")
     csv_file = Path(data_dir + "/raw/" + consultation + ".csv")
     responses = pd.read_csv(
         csv_file,
@@ -330,13 +330,13 @@ def preprocess(ctx: click.Context) -> None:
         # nrows=200,
     )
     nb_comments = len(responses)
-    logging.info(f"Nombre de commentaires bruts : {len(responses)}")
+    logger.info(f"Nombre de commentaires bruts : {len(responses)}")
 
     # Supression des commentaires déjà prétraités, le cas échéant
     preproc_file = Path(data_dir + "/preprocessed/" + consultation + ".csv")
     preproc_responses = None
     if preproc_file.is_file():
-        logging.info(f"Lecture des commentaires prétraités depuis {preproc_file}")
+        logger.info(f"Lecture des commentaires prétraités depuis {preproc_file}")
         preproc_responses = pd.read_csv(
             preproc_file,
             header=0,
@@ -345,7 +345,7 @@ def preprocess(ctx: click.Context) -> None:
             parse_dates=["dateheure"],
         )
         responses = responses[~responses.sujet.isin(preproc_responses.sujet)]
-        logging.info(
+        logger.info(
             f"Commentaires à prétraiter : {len(responses)} (déjà prétraités : {nb_comments - len(responses)})"
         )
 
@@ -355,23 +355,19 @@ def preprocess(ctx: click.Context) -> None:
     )
     # Suppression des ligne dupliquées
     responses = responses.drop_duplicates(subset=["titre", "texte"])
-    logging.info(
+    logger.info(
         f"Commentaires restants après déduplication du titre et du texte: {len(responses)}"
     )
-
-    # Fusion en une colonne pour traitement du texte
-    responses["raw_text"] = responses["titre"] + " | " + responses["texte"]
-    responses["raw_text"] = responses["raw_text"].fillna(value="?")
 
     # Suppression du texte étranger
     lang = responses.texte.apply(lambda d: detector.detect_language_of(str(d)))
     for t in responses.texte[lang != Language.FRENCH]:
-        logging.info(f"Langue {detector.detect_language_of(t)} : {t}")
+        logger.info(f"Langue {detector.detect_language_of(t)} : {t}")
         confidence_values = detector.compute_language_confidence_values(t)
         for confidence in confidence_values:
-            logging.info(f"{confidence.language.name}: {confidence.value:.2f}")
+            logger.info(f"{confidence.language.name}: {confidence.value:.2f}")
     responses.drop(responses[lang != Language.FRENCH].index, inplace=True)
-    logging.info(f"Commentaires français restant : {len(responses)}")
+    logger.info(f"Commentaires français restant : {len(responses)}")
 
     locale.setlocale(locale.LC_TIME, "fr_FR.UTF-8")
     responses["dateheure"] = pd.to_datetime(
@@ -380,10 +376,17 @@ def preprocess(ctx: click.Context) -> None:
         errors="coerce",
     )
 
+    responses["titre_checked"] = responses["titre"].fillna(value="?")
+    responses["texte_checked"] = responses["texte"].fillna(value="?")
+
     # Nettoyage du texte brut
-    logging.info("Nettoyage du texte brut")
-    responses["raw_text"] = responses["raw_text"].str.lower()
-    responses["raw_text"] = responses["raw_text"].apply(
+    logger.info("Nettoyage du texte brut")
+    responses["titre_checked"] = responses["titre_checked"].str.lower()
+    responses["titre_checked"] = responses["titre_checked"].apply(
+        lambda d: d.encode("latin-1", "ignore").decode("latin-1")
+    )
+    responses["texte_checked"] = responses["texte_checked"].str.lower()
+    responses["texte_checked"] = responses["texte_checked"].apply(
         lambda d: d.encode("latin-1", "ignore").decode("latin-1")
     )
 
@@ -399,24 +402,42 @@ def preprocess(ctx: click.Context) -> None:
         preprocessing.remove.html_tags,
         preprocessing.normalize.whitespace,
     )
-    responses.raw_text = responses["raw_text"].apply(preproc)
-    responses.raw_text = responses["raw_text"].str.replace(r"\r", " ", regex=True)
-    responses.raw_text = responses["raw_text"].str.replace("+", " plus ")
-    responses.raw_text = responses["raw_text"].str.replace("*", " fois ")
-    responses.raw_text = responses["raw_text"].str.replace("grd", "grand")
-    responses.raw_text = responses["raw_text"].str.replace("qq", "quelque")
-    responses.raw_text = responses["raw_text"].str.replace("qlqs", "quelques")
-    responses.raw_text = responses["raw_text"].str.replace(".euses", "")
-    responses.raw_text = responses["raw_text"].str.replace(".", ". ")
-    responses.raw_text = responses["raw_text"].str.replace("(", " (")
-    responses.raw_text = responses["raw_text"].str.replace(")", ") ")
-    responses.raw_text = responses["raw_text"].str.replace(r"[_%=/°]", " ", regex=True)
-    responses.raw_text = responses["raw_text"].str.replace(
+    responses["titre_checked"] = responses["titre_checked"].apply(preproc)
+    responses["texte_checked"] = responses["texte_checked"].apply(preproc)
+    responses["titre_checked"] = responses["titre_checked"].str.replace(
+        r"\r", " ", regex=True
+    )
+    responses["texte_checked"] = responses["texte_checked"].str.replace(
+        r"\r", " ", regex=True
+    )
+    responses["titre_checked"] = responses["titre_checked"].str.replace(".euses", "")
+    responses["texte_checked"] = responses["texte_checked"].str.replace(".euses", "")
+    responses["titre_checked"] = responses["titre_checked"].str.replace(".", ". ")
+    responses["texte_checked"] = responses["texte_checked"].str.replace(".", ". ")
+    responses["titre_checked"] = responses["titre_checked"].str.replace("(", " (")
+    responses["texte_checked"] = responses["texte_checked"].str.replace("(", " (")
+    responses["titre_checked"] = responses["titre_checked"].str.replace(")", ") ")
+    responses["texte_checked"] = responses["texte_checked"].str.replace(")", ") ")
+    responses["titre_checked"] = responses["titre_checked"].str.replace(
+        r"[_%=/°]", " ", regex=True
+    )
+    responses["texte_checked"] = responses["texte_checked"].str.replace(
+        r"[_%=/°]", " ", regex=True
+    )
+    responses["titre_checked"] = responses["titre_checked"].str.replace(
+        r"\d?\dh\d\d", "HEURE", regex=True
+    )
+    responses["texte_checked"] = responses["texte_checked"].str.replace(
         r"\d?\dh\d\d", "HEURE", regex=True
     )
 
+    # Fusion en une colonne pour traitement du texte
+    responses["raw_text"] = (
+        responses["titre_checked"] + " | " + responses["texte_checked"]
+    )
+
     # Correction orthographique des commentaires
-    logging.info(f"Correction orthographique des commentaires de {consultation}")
+    logger.info("Correction orthographique des commentaires")
     nlp = _fr_nlp()
     tokenizer = nlp.tokenizer
     corrected = pd.DataFrame(columns=["raw_text", "checked_text"])
@@ -426,13 +447,13 @@ def preprocess(ctx: click.Context) -> None:
         "/usr/share/hunspell/fr_FR.dic", "/usr/share/hunspell/fr_FR.aff"
     )
     if added_words.is_file():
-        logging.info(f"Ajout des mots du fichier {added_words}")
+        logger.info(f"Ajout des mots du fichier {added_words}")
         spell.add_dic(added_words)
     responses["checked_text"] = responses["raw_text"].apply(
         lambda d: _spell_correction(tokenizer(str(d)), spell, corrected)
     )
 
-    logging.info(f"Nombre de mots corrigés : {len(corrected)}")
+    logger.info(f"Nombre de mots corrigés : {len(corrected)}")
     corrected = corrected.drop_duplicates(
         subset=["raw_text", "checked_text"]
     ).sort_values(by="raw_text")
@@ -444,118 +465,119 @@ def preprocess(ctx: click.Context) -> None:
     )
 
     # Lemmatisation des commentaires
-    logging.info("Lemmatisation des commentaires")
+    logger.info("Lemmatisation des commentaires")
     responses["lemma"] = responses["checked_text"].apply(
         lambda d: _lemmatize(nlp(str(d)))
     )
 
     # Concatenation des commentaires prétraités
     if preproc_responses is not None and len(preproc_responses) > 0:
-        logging.info(
+        logger.info(
             f"Concaténation des commentaires prétraités : préexistants {len(responses)} et nouveaux {len(preproc_responses)}"
         )
         responses = pd.concat([preproc_responses, responses], ignore_index=True)
 
     # Ecriture du fichier résultant
     csv_file = Path(data_dir + "/preprocessed/" + consultation + ".csv")
-    logging.info(
-        f"Ecriture dans {csv_file} de {len(responses)} commentaires prétraités"
-    )
+    logger.info(f"Ecriture dans {csv_file} de {len(responses)} commentaires prétraités")
     responses.sort_values(by="dateheure", ignore_index=True).to_csv(
         csv_file, header=True, sep=";", index=False, encoding="utf-8-sig"
     )
 
     # Ajout de la colonne opinion
     if "opinion" not in responses.columns:
-        logging.info("Ajout de la colonne opinion")
+        logger.info("Ajout de la colonne opinion")
         responses["opinion"] = ""
 
-    # Découpage selon l'avis exprimé
+    # Recherche des commentaires favorables et défavorables
+    # Recherche d'un avis dans le texte
+    def get_avis(avis: str, text: str) -> bool:
+        return (
+            avis in text[0 : len(avis)]
+            or avis in text[text.index(" p ") + 3 : text.index(" p ") + 3 + len(avis)]
+        )
+
+    # Découpage selon un avis favorable
+    def get_avis_favorable(row: pd.Series) -> bool:
+        """Détermine si le texte contient un avis favorable."""
+        text = unidecode(row["checked_text"]).lower()
+        return (
+            get_avis("avis favorable", text)
+            or get_avis("avis positif", text)
+            or get_avis("favorable", text)
+            or get_avis("tres favorable", text)
+            or get_avis("avis tres favorable", text)
+            or get_avis("avis nombre favorable", text)
+            or get_avis("avis fortement favorable", text)
+            or get_avis("avis tres favorable", text)
+        )
+
     # Séparation des commentaires favorables
-    avis_favorable = responses.checked_text.apply(
-        lambda d: "avis favorable" in str(d).lower()[: len("avis favorable")]
-        or "avis positif" in str(d).lower()[: len("avis positif")]
-        or "favorable" in str(d).lower()[: len("favorable")]
-        or "tres favorable" in unidecode(str(d).lower()[: len("tres favorable")])
-        or "avis tres favorable"
-        in unidecode(str(d).lower()[: len("avis tres favorable")])
-        or "avis nombre favorable"
-        in unidecode(str(d).lower()[: len("avis nombre favorable")])
-        or "avis fortement favorable"
-        in unidecode(str(d).lower()[: len("avis fortement favorable")])
-        or "avis tres favorable"
-        in unidecode(str(d).lower()[: len("avis tres favorable")])
-    )
-    logging.info(
+    avis_favorable = responses.apply(get_avis_favorable, axis=1)
+    logger.info(
         f"Nombre de commentaires avec avis favorable : {len(responses[avis_favorable])}"
     )
     responses.loc[avis_favorable, "opinion"] = "Favorable"
     # Sauve les commentaires favorables dans un fichier
     csv_file = Path(data_dir + "/preprocessed/" + consultation + "_avis_favorable.csv")
-    logging.info(f"Sauvegarde des commentaires favorables dans {csv_file}")
+    logger.info(f"Sauvegarde des commentaires favorables dans {csv_file}")
     responses[avis_favorable].to_csv(
         csv_file, header=True, sep=";", index=False, encoding="utf-8-sig"
     )
     # Suppression des commentaires favorables
     responses = responses[~avis_favorable].reset_index(drop=True)
-    logging.info(
+    logger.info(
         f"Nombre de commentaires restants : {len(responses)} (avis défavorable ou inconnus)"
     )
 
+    # Découpage selon un avis défavorable
+    def get_avis_defavorable(row: pd.Series) -> bool:
+        """Détermine si le texte contient un avis défavorable."""
+        text = unidecode(row["checked_text"]).lower()
+        return (
+            get_avis("avis defavorable", text)
+            or get_avis("avis negatif", text)
+            or get_avis("defavorable", text)
+            or get_avis("nombre defavorable", text)
+            or get_avis("tres defavorable", text)
+            or get_avis("totalement defavorable", text)
+            or get_avis("extremement defavorable", text)
+            or get_avis("completement defavorable", text)
+            or get_avis("contre", text)
+            or get_avis("avis tres defavorable", text)
+            or get_avis("avis tres tres defavorable", text)
+            or get_avis("avis nombre defavorable", text)
+            or get_avis("avis completement defavorable", text)
+            or get_avis("avis absolument defavorable", text)
+            or get_avis("avis extremement defavorable", text)
+            or get_avis("avis totalement defavorable", text)
+        )
+
     # Séparation des commentaires défavorables
-    avis_defavorable = responses.checked_text.apply(
-        lambda d: "non favorable" in str(d).lower()[: len("non favorable")]
-        or "avis négatif" in str(d).lower()[: len("avis négatif")]
-        or "defavorable" in unidecode(str(d).lower()[: len("defavorable")])
-        or "nombre defavorable"
-        in unidecode(str(d).lower()[: len("nombre defavorable")])
-        or "tres defavorable" in unidecode(str(d).lower()[: len("tres defavorable")])
-        or "totalement defavorable"
-        in unidecode(str(d).lower()[: len("totalement defavorable")])
-        or "extremement defavorable"
-        in unidecode(str(d).lower()[: len("extremement defavorable")])
-        or "completement defavorable"
-        in unidecode(str(d).lower()[: len("completement defavorable")])
-        or "contre" in str(d).lower()[: len("contre")]
-        or "avis defavorable" in unidecode(str(d).lower()[: len("avis defavorable")])
-        or "avis tres defavorable"
-        in unidecode(str(d).lower()[: len("avis tres defavorable")])
-        or "avis tres tres defavorable"
-        in unidecode(str(d).lower()[: len("avis tres tres defavorable")])
-        or "avis nombre defavorable"
-        in unidecode(str(d).lower()[: len("avis nombre defavorable")])
-        or "avis completement defavorable"
-        in unidecode(str(d).lower()[: len("avis completement defavorable")])
-        or "avis absolument defavorable"
-        in unidecode(str(d).lower()[: len("avis absolument defavorable")])
-        or "avis extremement defavorable"
-        in unidecode(str(d).lower()[: len("avis extremement defavorable")])
-        or "avis totalement defavorable"
-        in unidecode(str(d).lower()[: len("avis totalement defavorable")])
-    )
+    avis_defavorable = responses.apply(get_avis_defavorable, axis=1)
     responses.loc[avis_defavorable, "opinion"] = "Défavorable"
 
     # Sauve les commentaires défavorables dans un fichier
-    logging.info(
+    logger.info(
         f"Nombre de commentaires avec avis défavorable : {len(responses[avis_defavorable])}"
     )
     csv_file = Path(
         data_dir + "/preprocessed/" + consultation + "_avis_defavorable.csv"
     )
-    logging.info(f"Sauvegarde des commentaires défavorables dans {csv_file}")
+    logger.info(f"Sauvegarde des commentaires défavorables dans {csv_file}")
     responses[avis_defavorable].to_csv(
         csv_file, header=True, sep=";", index=False, encoding="utf-8-sig"
     )
     # Suppression des commentaires défavorables
     responses = responses[~avis_defavorable].reset_index(drop=True)
-    logging.info(f"Nombre de commentaires restants : {len(responses)} (avis inconnus)")
+    logger.info(f"Nombre de commentaires restants : {len(responses)} (avis inconnus)")
 
     # Il ne reste que les commentaires sans avis
-    logging.info(f"Nombre de commentaires sans avis : {len(responses)}")
-    responses.opinion = "Inconnu"
+    logger.info(f"Nombre de commentaires sans avis : {len(responses)}")
+    responses["opinion"] = "Inconnu"
     # Sauve les commentaires sans avis dans un fichier
     csv_file = Path(data_dir + "/preprocessed/" + consultation + "_avis_inconnu.csv")
-    logging.info(f"Sauvegarde des commentaires sans avis dans {csv_file}")
+    logger.info(f"Sauvegarde des commentaires sans avis dans {csv_file}")
     # Ecriture du fichier résultant
     responses.to_csv(csv_file, header=True, sep=";", index=False, encoding="utf-8-sig")
 
@@ -571,61 +593,61 @@ def cluster(ctx: click.Context) -> None:
 
     csv_file = Path(data_dir + "/processed/" + consultation + ".csv")
     responses = pd.read_csv(csv_file, header=0, sep=";", encoding="utf-8-sig")
-    logging.info(f"Nombre de commentaires prétraités : {len(responses)}")
+    logger.info(f"Nombre de commentaires prétraités : {len(responses)}")
 
-    logging.info("Vectorisation des textes")
+    logger.info("Vectorisation des textes")
     stop = ["arrêté", "avis", "loup"]
     tfidf_vectorizer = TfidfVectorizer(
         max_df=1.0, min_df=0.1, stop_words=stop, use_idf=True, ngram_range=(1, 3)
     )
     # Fit vectoriser to NLP processed column
     tfidf_matrix = tfidf_vectorizer.fit_transform(responses.lemma)
-    logging.info(f"TF-IDF (n_samples, n_features): {tfidf_matrix.shape}")
+    logger.info(f"TF-IDF (n_samples, n_features): {tfidf_matrix.shape}")
 
     # K-means clustering
-    logging.info("K-means clustering")
+    logger.info("K-means clustering")
     true_k = 2
     model = KMeans(n_clusters=true_k, init="k-means++", max_iter=100, n_init=1)
-    logging.info("Résumé de clusterisation:")
+    logger.info("Résumé de clusterisation:")
     labels = ["Favorable", "Défavorable"]
-    true_labels = [0 if d == labels[0] else 1 for d in responses.Opinion_estimée]
+    true_labels = [0 if d == labels[0] else 1 for d in responses["Opinion_estimée"]]
     pred_labels = list(model.fit_predict(tfidf_matrix))
     responses["pred_label"] = pred_labels
     print(responses[:10])
     print(true_labels[:30])
     print(pred_labels[:30])
-    logging.info(f"Homogénéité: {metrics.homogeneity_score(true_labels, pred_labels)}")
-    logging.info(f"Rand index: {metrics.adjusted_rand_score(true_labels, pred_labels)}")
-    logging.info(
+    logger.info(f"Homogénéité: {metrics.homogeneity_score(true_labels, pred_labels)}")
+    logger.info(f"Rand index: {metrics.adjusted_rand_score(true_labels, pred_labels)}")
+    logger.info(
         f"Confusion matrix :\n{metrics.confusion_matrix(true_labels, pred_labels)}"
     )
     order_centroids = model.cluster_centers_.argsort()[:, ::-1]
     terms = tfidf_vectorizer.get_feature_names_out()
     cl_size = Counter(model.labels_)
     for i in range(true_k):
-        logging.info(
+        logger.info(
             f"Cluster {labels[i]}, proportion: {cl_size[i] / len(responses) * 100}%, top terms:"
         )
 
         top_t = ", ".join([terms[t] for t in order_centroids[i, :20]])
-        logging.info(top_t)
-        print(responses.checked_text[responses["pred_label"] == i][:10])
+        logger.info(top_t)
+        print(responses["checked_text"][responses["pred_label"] == i][:10])
 
     # DBSCAN clustering
-    logging.info("DBSCAN clustering")
+    logger.info("DBSCAN clustering")
     model = DBSCAN(eps=2.1, min_samples=10, metric="l1")
     model.fit(tfidf_matrix)
-    logging.info("Cluster summary:")
+    logger.info("Cluster summary:")
     core_samples_mask = np.zeros_like(model.labels_, dtype=bool)
     core_samples_mask[model.core_sample_indices_] = True
     labels = model.labels_
     # Number of clusters in labels, ignoring noise if present.
     n_clusters_ = len(set(labels)) - (1 if -1 in labels else 0)
     n_noise_ = list(labels).count(-1)
-    logging.info("Estimated number of clusters: %d", n_clusters_)
-    logging.info("Estimated number of noise points: %d", n_noise_)
+    logger.info("Estimated number of clusters: %d", n_clusters_)
+    logger.info("Estimated number of noise points: %d", n_noise_)
     for i in range(n_clusters_):
-        logging.info(
+        logger.info(
             "Cluster %d, proportion: %d%%", i, cl_size[i] / len(responses) * 100
         )
 
@@ -634,33 +656,33 @@ def cluster(ctx: click.Context) -> None:
 @click.pass_context
 def classify(ctx: click.Context) -> None:
     """Classification des commentaires."""
-    logging.info("Classification des commentaires")
+    logger.info("Classification des commentaires")
     consultation = ctx.obj["CONSULTATION"]
     data_dir = ctx.obj["DATA_DIRECTORY"]
 
     # Lecture des commentaires annotés
     csv_file = Path(data_dir + "/preprocessed/" + consultation + "_avis_favorable.csv")
     if csv_file.is_file():
-        logging.info(f"Lecture des commentaires favorables depuis {csv_file}")
+        logger.info(f"Lecture des commentaires favorables depuis {csv_file}")
         favorable = pd.read_csv(csv_file, header=0, sep=";", encoding="utf-8-sig")
     else:
-        logging.warning(f"Pas de fichier avis_favorable {csv_file}")
+        logger.warning(f"Pas de fichier avis_favorable {csv_file}")
     csv_file = Path(
         data_dir + "/preprocessed/" + consultation + "_avis_defavorable.csv"
     )
     if csv_file.is_file():
-        logging.info(f"Lecture des commentaires défavorables depuis {csv_file}")
+        logger.info(f"Lecture des commentaires défavorables depuis {csv_file}")
         defavorable = pd.read_csv(csv_file, header=0, sep=";", encoding="utf-8-sig")
     else:
-        logging.warning(f"Pas de fichier avis_defavorable {csv_file}")
+        logger.warning(f"Pas de fichier avis_defavorable {csv_file}")
 
     csv_file = Path(data_dir + "/preprocessed/" + consultation + "_annotated.csv")
     if csv_file.is_file():
-        logging.info(f"Lecture des commentaires annotés depuis {csv_file}")
+        logger.info(f"Lecture des commentaires annotés depuis {csv_file}")
         annotated = pd.read_csv(csv_file, header=0, sep=";", encoding="utf-8-sig")
         annotated = annotated.dropna(subset=["opinion"])
     else:
-        logging.warning(f"Pas de fichier annoted {csv_file}")
+        logger.warning(f"Pas de fichier annoted {csv_file}")
         annotated = pd.DataFrame(columns=favorable.columns)
     # Concaténation des commentaires annotés
     annotated = pd.concat([favorable, defavorable, annotated], ignore_index=True)
@@ -671,43 +693,43 @@ def classify(ctx: click.Context) -> None:
 
     # Concaténation des commentaires annotés
     responses = pd.concat([favorable, defavorable, inconnu], ignore_index=True)
-    logging.info(f"Lecture de {len(responses)} commentaires prétraités")
+    logger.info(f"Lecture de {len(responses)} commentaires prétraités")
 
     nb_comments = len(responses)
     nb_annotés = len(annotated)
     nb_favorable = len(annotated[annotated.opinion == "Favorable"])
     nb_defavorable = len(annotated[annotated.opinion == "Défavorable"])
     nb_inconnnu = len(inconnu)
-    logging.info(
+    logger.info(
         f"Nombre de commentaires totaux : {nb_comments}, annotés : {nb_annotés}"
     )
-    logging.info(
+    logger.info(
         f"Nombre de commentaires favorables : {nb_favorable} ({nb_favorable / nb_comments * 100:.2f}% du total, {nb_favorable / nb_annotés * 100:.2f}% des annotés)"
     )
-    logging.info(
+    logger.info(
         f"Nombre de commentaires défavorables : {nb_defavorable} ({nb_defavorable / nb_comments * 100:.2f}% du total, {nb_defavorable / nb_annotés * 100:.2f}% des annotés)"
     )
-    logging.info(
+    logger.info(
         f"Nombre de commentaires inconnus : {nb_inconnnu} ({nb_inconnnu / nb_comments * 100:.2f}%)"
     )
-    responses.lemma = responses.lemma.fillna(value="Neutre")
+    responses["lemma"] = responses["lemma"].fillna(value="Neutre")
 
     # Sous-échantillonnage des commentaires majoritaires
-    logging.info("Sous-échantillonnage des commentaires majoritaires")
+    logger.info("Sous-échantillonnage des commentaires majoritaires")
     rus = RandomUnderSampler(random_state=42, sampling_strategy=0.5)
     x_res, y_res = rus.fit_resample(annotated[["titre", "lemma"]], annotated.opinion)
     x_res = x_res.lemma
 
-    logging.info(f"Dimensions sous-échantillonnées : {x_res.shape}")
-    logging.info(f"Forme initiale : {Counter(annotated.opinion)}")
-    logging.info(f"Forme sous-échantillonnée : {Counter(y_res)}")
+    logger.info(f"Dimensions sous-échantillonnées : {x_res.shape}")
+    logger.info(f"Forme initiale : {Counter(annotated.opinion)}")
+    logger.info(f"Forme sous-échantillonnée : {Counter(y_res)}")
 
     # Séparation des données en train et test
-    logging.info("Séparation des données en entrainement et test")
+    logger.info("Séparation des données en entrainement et test")
     x_train, x_test, y_train, y_test = train_test_split(
         x_res, y_res, test_size=0.2, random_state=42
     )
-    logging.info(
+    logger.info(
         f"Dimensions initiale, Entrainement : {x_train.shape}, Test : {x_test.shape}"
     )
 
@@ -832,37 +854,37 @@ def classify(ctx: click.Context) -> None:
 
     # Entraînement du modèle sur le jeu sous-échantillonné
     pipeline = pipeline_rf
-    logging.info(f"Modèle : {pipeline}")
-    logging.info(f"Entraînement sur le jeu sous-échantillonné : {x_train.shape}")
+    logger.info(f"Modèle : {pipeline}")
+    logger.info(f"Entraînement sur le jeu sous-échantillonné : {x_train.shape}")
 
     pipeline.fit(x_train, y_train)
 
     # Prédiction sur le jeu de test
-    logging.info(f"Prédiction sur le jeu de test sous-échantillonné : {x_test.shape}")
+    logger.info(f"Prédiction sur le jeu de test sous-échantillonné : {x_test.shape}")
     y_pred = pipeline.predict(x_test)
-    logging.info(f"Accuracy du modèle : {metrics.accuracy_score(y_test, y_pred)}")
-    logging.info(
+    logger.info(f"Accuracy du modèle : {metrics.accuracy_score(y_test, y_pred)}")
+    logger.info(
         f"Rapport de classification :\n{metrics.classification_report(y_test, y_pred, labels=['Favorable', 'Défavorable'], digits=4)}"
     )
-    logging.info(
+    logger.info(
         f"Confusion matrix :\n{metrics.confusion_matrix(y_test, y_pred, labels=['Favorable', 'Défavorable'])}"
     )
-    logging.info(
+    logger.info(
         f"Confusion matrix :\n{metrics.confusion_matrix(y_test, y_pred, labels=['Favorable', 'Défavorable'], normalize='all')}"
     )
 
     # Prédiction sur tous les commentaires
-    logging.info("Prédiction sur tous les commentaires")
+    logger.info("Prédiction sur tous les commentaires")
     responses["Opinion_estimée"] = pipeline.predict(responses.lemma)
     nb_favorable = len(responses[responses.Opinion_estimée == "Favorable"])
     nb_defavorable = len(responses[responses.Opinion_estimée == "Défavorable"])
-    logging.info(
+    logger.info(
         f"Nombre de commentaires favorables : {nb_favorable} ({nb_favorable / len(responses) * 100:.2f}%)"
     )
-    logging.info(
+    logger.info(
         f"Nombre de commentaires défavorables : {nb_defavorable} ({nb_defavorable / len(responses) * 100:.2f}%)"
     )
-    logging.info(
+    logger.info(
         f"Confusion matrix :\n{metrics.confusion_matrix(responses.opinion, responses.Opinion_estimée)}"
     )
     # Forcage des avis connus
@@ -870,15 +892,15 @@ def classify(ctx: click.Context) -> None:
     responses.loc[responses.opinion == "Défavorable", "Opinion_estimée"] = "Défavorable"
     nb_favorable = len(responses[responses.Opinion_estimée == "Favorable"])
     nb_defavorable = len(responses[responses.Opinion_estimée == "Défavorable"])
-    logging.info(
+    logger.info(
         f"Nombre de commentaires favorables : {nb_favorable} ({nb_favorable / len(responses) * 100:.2f}%)"
     )
-    logging.info(
+    logger.info(
         f"Nombre de commentaires défavorables : {nb_defavorable} ({nb_defavorable / len(responses) * 100:.2f}%)"
     )
     # Ecriture du fichier résultant
     csv_file = Path(data_dir + "/processed/" + consultation + ".csv")
-    logging.info(f"Ecriture dans {csv_file}")
+    logger.info(f"Ecriture dans {csv_file}")
     responses.to_csv(csv_file, header=True, sep=";", index=False, encoding="utf-8-sig")
 
 
@@ -886,14 +908,14 @@ def classify(ctx: click.Context) -> None:
 @click.pass_context
 def report(ctx: click.Context) -> None:
     """Rapport sur les tendances des commentaires."""
-    logging.info("Rapport sur les tendances des commentaires")
+    logger.info("Rapport sur les tendances des commentaires")
     consultation = ctx.obj["CONSULTATION"]
     data_dir = ctx.obj["DATA_DIRECTORY"]
 
     # Lecture des commentaires annotés
     csv_file = Path(data_dir + "/processed/" + consultation + ".csv")
     if csv_file.is_file():
-        logging.info(f"Lecture des commentaires classifiés depuis {csv_file}")
+        logger.info(f"Lecture des commentaires classifiés depuis {csv_file}")
         commentaires = pd.read_csv(
             csv_file,
             header=0,
@@ -902,7 +924,7 @@ def report(ctx: click.Context) -> None:
             parse_dates=["dateheure"],
         )
     else:
-        logging.warning(f"Pas de fichier {csv_file}")
+        logger.warning(f"Pas de fichier {csv_file}")
 
     commentaires["date"] = commentaires.dateheure.dt.date
     opinions = (
@@ -915,7 +937,7 @@ def report(ctx: click.Context) -> None:
         cum_opinions["Favorable"] / cum_opinions["Total"] * 100
     )
     print(cum_opinions)
-    logging.info("Génération de l'évolution des commentaires dans le temps")
+    logger.info("Génération de l'évolution des commentaires dans le temps")
     plt.figure(figsize=(1024 / 100, 768 / 100), dpi=100)
     sns.histplot(
         data=commentaires,
@@ -927,96 +949,27 @@ def report(ctx: click.Context) -> None:
         bins=21,
     )
     plt.xlim(
-        datetime.strptime("26/11/2025", "%d/%m/%Y"),
-        datetime.strptime("20/12/2025", "%d/%m/%Y"),
+        datetime.strptime("30/10/2026", "%d/%m/%Y"),
+        datetime.strptime("26/11/2026", "%d/%m/%Y"),
     )
-    plt.ylim(0, 2500)
-    plt.text(
-        x=datetime.strptime("27/11/2025", "%d/%m/%Y"),
-        y=2200,
-        s=" FNSEA/JA",
-        fontsize=12,
-        color="red",
-    )
+    # plt.ylim(0, 2500)
     plt.axvline(
-        x=datetime.strptime("27/11/2025", "%d/%m/%Y"),
+        x=datetime.strptime("20/11/2026", "%d/%m/%Y"),
         color="red",
         linestyle="--",
     )
-
-    plt.text(
-        x=datetime.strptime("28/11/2025", "%d/%m/%Y"),
-        y=2400,
-        s=" ASPAS",
-        fontsize=12,
-        color="green",
-    )
     plt.axvline(
-        x=datetime.strptime("28/11/2025", "%d/%m/%Y"),
+        x=datetime.strptime("23/11/2026", "%d/%m/%Y"),
         color="green",
         linestyle="--",
     )
-    plt.text(
-        x=datetime.strptime("01/12/2025", "%d/%m/%Y"),
-        y=2400,
-        s=" FERUS",
-        fontsize=12,
-        color="green",
-    )
-    plt.axvline(
-        x=datetime.strptime("01/12/2025", "%d/%m/%Y"),
-        color="green",
-        linestyle="--",
-    )
-    plt.text(
-        x=datetime.strptime("05/12/2025", "%d/%m/%Y"),
-        y=2400,
-        s=" FNE",
-        fontsize=12,
-        color="green",
-    )
-    plt.axvline(
-        x=datetime.strptime("05/12/2025", "%d/%m/%Y"),
-        color="green",
-        linestyle="--",
-    )
-    plt.text(
-        x=datetime.strptime("07/12/2025", "%d/%m/%Y"),
-        y=2200,
-        s=" Fédé chasse",
-        fontsize=12,
-        color="red",
-    )
-    plt.axvline(
-        x=datetime.strptime("07/12/2025", "%d/%m/%Y"),
-        color="red",
-        linestyle="--",
-    )
-    plt.text(
-        x=datetime.strptime("09/12/2025", "%d/%m/%Y"),
-        y=2400,
-        s=" LPO",
-        fontsize=12,
-        color="green",
-    )
-    plt.axvline(
-        x=datetime.strptime("09/12/2025", "%d/%m/%Y"),
-        color="green",
-        linestyle="--",
-    )
-
-    plt.text(
-        x=datetime.strptime("09/12/2025", "%d/%m/%Y"),
-        y=2300,
-        s=" H&B",
-        fontsize=12,
-        color="green",
-    )
-    plt.axvline(
-        x=datetime.strptime("09/12/2025", "%d/%m/%Y"),
-        color="green",
-        linestyle="--",
-    )
+    # plt.text(
+    #     x=datetime.strptime("23/11/2026", "%d/%m/%Y"),
+    #     y=2400,
+    #     s=" LPO",
+    #     fontsize=12,
+    #     color="green",
+    # )
     plt.title("Répartition des commentaires dans le temps")
     plt.xlabel("Date")
     plt.ylabel("Nombre de commentaires")
@@ -1024,7 +977,7 @@ def report(ctx: click.Context) -> None:
     plt.tight_layout()
     plt.savefig(f"plots/{consultation}_comments_over_time.png")
 
-    logging.info("Génération du pourcentage de commentaires favorables dans le temps")
+    logger.info("Génération du pourcentage de commentaires favorables dans le temps")
     plt.figure(figsize=(1024 / 100, 768 / 100), dpi=100)
     sns.lineplot(
         data=cum_opinions,
@@ -1032,6 +985,16 @@ def report(ctx: click.Context) -> None:
         y="Pct Favorable",
         marker="o",
         color="blue",
+    )
+    plt.axvline(
+        x=datetime.strptime("20/11/2026", "%d/%m/%Y"),
+        color="red",
+        linestyle="--",
+    )
+    plt.axvline(
+        x=datetime.strptime("23/11/2026", "%d/%m/%Y"),
+        color="green",
+        linestyle="--",
     )
     plt.title("Pourcentage de commentaires favorables dans le temps")
     plt.xlabel("Date")
