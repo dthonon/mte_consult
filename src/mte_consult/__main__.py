@@ -804,53 +804,53 @@ def classify(ctx: click.Context) -> None:
         ]
     )
 
-    # # Define pipelines  and their parameter grids
-    # pipelines_params = {
-    #     "SVC_Pipeline": {
-    #         "pipeline": pipeline_svc,
-    #         "params": {
-    #             "classifier__C": [0.1, 1, 10],
-    #         },
-    #     },
-    #     "RandomForest_Pipeline": {
-    #         "pipeline": pipeline_rf,
-    #         "params": {
-    #             "classifier__n_estimators": [200, 300, 400],
-    #         },
-    #     },
-    #     "NaiveBayes_Pipeline": {
-    #         "pipeline": pipeline_nb,
-    #         "params": {
-    #             "classifier__alpha": np.logspace(2, 6, 5),
-    #         },
-    #     },
-    # }
+    # Define pipelines  and their parameter grids
+    pipelines_params = {
+        "SVC_Pipeline": {
+            "pipeline": pipeline_svc,
+            "params": {
+                "classifier__C": [0.1, 1, 10],
+            },
+        },
+        "RandomForest_Pipeline": {
+            "pipeline": pipeline_rf,
+            "params": {
+                "classifier__n_estimators": [200, 300, 400],
+            },
+        },
+        "NaiveBayes_Pipeline": {
+            "pipeline": pipeline_nb,
+            "params": {
+                "classifier__alpha": np.logspace(2, 6, 5),
+            },
+        },
+    }
 
-    # results = {}
-    # print("--- Starting Pipeline Tuning (with inner parallelism) ---")
-    # for pipeline_name, config in pipelines_params.items():
-    #     print(f"Tuning {pipeline_name}...")
-    #     grid_search = GridSearchCV(
-    #         config["pipeline"],
-    #         config["params"],
-    #         cv=5,
-    #         scoring="f1_weighted",
-    #         n_jobs=-1,  # Use all available cores for THIS GridSearchCV run
-    #     )
-    #     grid_search.fit(x_train, y_train)
-    #     results[pipeline_name] = {
-    #         "best_score": grid_search.best_score_,
-    #         "best_params": grid_search.best_params_,
-    #         "best_estimator": grid_search.best_estimator_,
-    #     }
-    #     print(f"Finished {pipeline_name}. Best score: {grid_search.best_score_:.4f}")
+    results = {}
+    print("--- Starting Pipeline Tuning (with inner parallelism) ---")
+    for pipeline_name, config in pipelines_params.items():
+        print(f"Tuning {pipeline_name}...")
+        grid_search = GridSearchCV(
+            config["pipeline"],
+            config["params"],
+            cv=5,
+            scoring="f1_weighted",
+            n_jobs=-1,  # Use all available cores for THIS GridSearchCV run
+        )
+        grid_search.fit(x_train, y_train)
+        results[pipeline_name] = {
+            "best_score": grid_search.best_score_,
+            "best_params": grid_search.best_params_,
+            "best_estimator": grid_search.best_estimator_,
+        }
+        print(f"Finished {pipeline_name}. Best score: {grid_search.best_score_:.4f}")
 
-    # # Display results
-    # print("\n--- Pipeline Tuning Results ---")
-    # for pipeline_name, res in results.items():
-    #     print(f"\nPipeline: {pipeline_name}")
-    #     print(f" Best Score: {res['best_score']:.4f}")
-    #     print(f" Best Params: {res['best_params']}")
+    # Display results
+    print("\n--- Pipeline Tuning Results ---")
+    for pipeline_name, res in results.items():
+        print(f"\nPipeline: {pipeline_name}")
+        print(f" Best Score: {res['best_score']:.4f}")
+        print(f" Best Params: {res['best_params']}")
 
     # Entraînement du modèle sur le jeu sous-échantillonné
     pipeline = pipeline_rf
